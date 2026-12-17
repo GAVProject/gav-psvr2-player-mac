@@ -101,9 +101,19 @@ The remote/status window on the monitor:
 ## Building
 
 ```sh
-brew install libusb
+brew install ffmpeg libusb
 cd player && make      # builds PSVR2Player.app
 ```
+
+### Experimental native libav backend
+
+This proposal adds an in-process software decoder for AV1 (preferring libdav1d) and H.264 with either dimension above 4096 pixels. It selects this path only when an AVFoundation-readable audio track can be composed. Other files retain AVFoundation decoding. The decoder uses a six-frame timestamped queue, CoreVideo NV12/P010 buffers, and AVPlayer's audio clock. Original stereo/projection shaders are unchanged. FFmpeg development libraries installed by Homebrew are now required at build time and runtime.
+
+`player/play "video_180_SBS.mp4" --libav` requests software decoding for other codecs, subject to the same audio requirement. `--smooth` disables the periodic intentional presentation-queue drain; it is opt-in in this proposal to preserve the existing default behavior. This can trade fewer intentional drops for increased latency. Logs include separate video FPS, renderer FPS, and pacing timing.
+
+Local test: M2 Pro (19-core GPU, 16 GB), macOS 26.6.2, PSVR2 120 Hz, FFmpeg 9.1_1, libusb 1.0.30. 4320×2160 60 fps H.264 and AV1 playback succeeded. A 60-second AV1 development benchmark before the final smooth-pacing configuration (including seeks) reported 59.42 average video fps, minimum queue depth 5, no empty queue samples, 117.58 display fps and 139 renderer misses. Later smooth-mode playback was reported as substantially smooth with minor occasional judder. These observations are not CI results.
+
+Limitations: silent files/unreadable audio fall back to AVFoundation; first audio track only; audio-length-based timing; MKV retains existing remux; HDR/color metadata, variable or unusual timestamps, MV-HEVC and corrupt inputs need further review. No binaries provided; the existing source license is unchanged, and FFmpeg/dav1d dependencies have their own licensing obligations (the tested Homebrew build enabled GPL components). See [FFmpeg legal information](https://ffmpeg.org/legal.html).
 
 ## Running
 

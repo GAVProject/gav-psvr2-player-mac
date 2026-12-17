@@ -817,7 +817,7 @@ final class VideoSource {
             item.add(output)
             print("[video] Apple AVFoundation backend")
         } else {
-            print("[video] UNICORN native libav backend")
+            print("[video] native libav backend")
         }
         player = AVPlayer(playerItem: item)
         player.actionAtItemEnd = .pause
@@ -1328,7 +1328,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var deepQueueFrames = 0
 
     private let smoothPacing =
-        !CommandLine.arguments.contains("--normal-pacing")
+        CommandLine.arguments.contains("--smooth")
 
     private var statDrawableWait = 0.0
     private var statDrawableMax = 0.0
@@ -2854,9 +2854,9 @@ setbuf(stdout, nil)
 setbuf(stderr, nil)
 
 // Launched from Finder/Dock: no terminal, so write the log to a file.
-// Watch it: tail -f ~/Library/Logs/UNICORN-VR.log or the Console app
+// Watch it: tail -f ~/Library/Logs/PSVR2Player.log or the Console app
 if isatty(STDOUT_FILENO) == 0 {
-    let logPath = ("~/Library/Logs/UNICORN-VR.log" as NSString).expandingTildeInPath
+    let logPath = ("~/Library/Logs/PSVR2Player.log" as NSString).expandingTildeInPath
     // One descriptor shared by both streams: two separate opens keep separate
     // offsets, and stdout would overwrite the C core's stderr lines
     let fd = open(logPath, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0o644)

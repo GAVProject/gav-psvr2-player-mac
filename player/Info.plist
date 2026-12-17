@@ -2,8 +2,27 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleName</key>
+	<string>GAV PSVR2 Player</string>
 	<key>CFBundleDisplayName</key>
-	<string>UNICORN VR Player</string>
+	<string>GAV PSVR2 Player</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.psvr2player</string>
+	<key>CFBundleExecutable</key>
+	<string>psvr2player</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+
+	<!-- "Open With" and drops on the Dock icon (application(_:open:)).
+	     Alternate rank: never take over as the default video player -->
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -20,45 +39,20 @@
 			</array>
 		</dict>
 	</array>
-	<key>CFBundleExecutable</key>
-	<string>psvr2player</string>
-	<key>CFBundleGetInfoString</key>
-	<string>UNICORN VR Player 0.4</string>
-	<key>CFBundleIdentifier</key>
-	<string>local.unicorn.vrplayer</string>
-	<key>CFBundleName</key>
-	<string>UNICORN VR Player</string>
-	<key>CFBundlePackageType</key>
-	<string>APPL</string>
-	<key>CFBundleShortVersionString</key>
-	<string>0.4</string>
-	<key>CFBundleVersion</key>
-	<string>4</string>
-	<key>LSMinimumSystemVersion</key>
-	<string>13.0</string>
-	<key>NSDesktopFolderUsageDescription</key>
-	<string>To access videos on the Desktop.</string>
-	<key>NSDocumentsFolderUsageDescription</key>
-	<string>To access videos in the Documents folder.</string>
-	<key>NSDownloadsFolderUsageDescription</key>
-	<string>To access videos in the Downloads folder.</string>
-	<key>NSHighResolutionCapable</key>
-	<true/>
-	<key>NSNetworkVolumesUsageDescription</key>
-	<string>To play videos from network drives.</string>
-	<key>NSRemovableVolumesUsageDescription</key>
-	<string>To play videos from external disks.</string>
+
+	<!-- macOS itself doesn't know .mkv; imported (not exported) so an
+	     installed player that declares it takes precedence -->
 	<key>UTImportedTypeDeclarations</key>
 	<array>
 		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>org.matroska.mkv</string>
+			<key>UTTypeDescription</key>
+			<string>Matroska video</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.movie</string>
 			</array>
-			<key>UTTypeDescription</key>
-			<string>Matroska video</string>
-			<key>UTTypeIdentifier</key>
-			<string>org.matroska.mkv</string>
 			<key>UTTypeTagSpecification</key>
 			<dict>
 				<key>public.filename-extension</key>
@@ -70,5 +64,18 @@
 			</dict>
 		</dict>
 	</array>
+
+	<!-- Without these strings macOS cannot show the access prompt
+	     and accessing the volume simply hangs -->
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>To play videos from external disks.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>To play videos from network drives.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>To access videos on the Desktop.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>To access videos in the Documents folder.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>To access videos in the Downloads folder.</string>
 </dict>
 </plist>

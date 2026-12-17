@@ -3,12 +3,12 @@
 # process of the terminal. This matters for external-disk access: otherwise
 # macOS considers the terminal "responsible" and requests permissions on its behalf.
 # The application log is streamed here as well: without a terminal on stdout
-# the player writes it to ~/Library/Logs/PSVR2Player.log (see main.swift).
+# the player writes it to ~/Library/Logs/UNICORN-VR.log (see main.swift).
 cd "$(dirname "$0")"
 
 APP="$PWD/PSVR2Player.app"
 BIN="$APP/Contents/MacOS/psvr2player"
-LOG="$HOME/Library/Logs/PSVR2Player.log"
+LOG="$HOME/Library/Logs/UNICORN-VR.log"
 
 if [[ ! -x "$BIN" ]]; then
 	echo "No built application. Run: make" >&2

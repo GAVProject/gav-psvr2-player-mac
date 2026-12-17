@@ -706,6 +706,7 @@ struct Uniforms {
 // MARK: - Video
 
 final class VideoSource {
+    private var unicornVideo: UnicornVideo?
     let player: AVPlayer
     private var output: AVPlayerItemVideoOutput
     private var textureCache: CVMetalTextureCache?
@@ -774,18 +775,57 @@ final class VideoSource {
 
     init(url: URL, device: MTLDevice) {
         self.url = url
-        let item = AVPlayerItem(url: url)
+        let source = AVURLAsset(url: url)
+        var native: UnicornVideo?
+        var selectedAsset: AVAsset = source
+
+        if let audio = source.tracks(withMediaType: .audio).first {
+            let composition = AVMutableComposition()
+
+            if let track = composition.addMutableTrack(
+                withMediaType: .audio,
+                preferredTrackID: kCMPersistentTrackID_Invalid
+            ) {
+                do {
+                    try track.insertTimeRange(
+                        audio.timeRange,
+                        of: audio,
+                        at: audio.timeRange.start
+                    )
+
+                    native = UnicornVideo(
+                        url: url,
+                        force: CommandLine.arguments.contains("--libav")
+                    )
+
+                    if native != nil {
+                        selectedAsset = composition
+                    }
+                } catch {
+                    print("[libav] audio composition failed: \(error)")
+                }
+            }
+        }
+
+        unicornVideo = native
+
+        let item = AVPlayerItem(asset: selectedAsset)
         // Without pitch correction, audio at rates ≠ 1× turns into a squeak
         item.audioTimePitchAlgorithm = .timeDomain
         output = Self.makeOutput(attempt: 0)
-        item.add(output)
+        if unicornVideo == nil {
+            item.add(output)
+            print("[video] Apple AVFoundation backend")
+        } else {
+            print("[video] UNICORN native libav backend")
+        }
         player = AVPlayer(playerItem: item)
         player.actionAtItemEnd = .pause
         CVMetalTextureCacheCreate(nil, nil, device, nil, &textureCache)
 
         // At end of file — stop and rewind to the start (no looping);
         // "Play" will start from the beginning
-        describeTracks(item.asset)
+        describeTracks(source)
 
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
@@ -873,7 +913,7 @@ final class VideoSource {
 
             // hev1 keeps codec parameters inside the stream — AVFoundation
             // cannot decode that; remuxing to hvc1 (lossless) is needed
-            if codec == "hev1" || !decodable {
+            if self.unicornVideo == nil && (codec == "hev1" || !decodable) {
                 let hint = codec == "hev1"
                     ? "hev1 format is not supported by macOS. Remux losslessly:"
                     : "Video track cannot be decoded. Remuxing may help:"
@@ -890,6 +930,8 @@ final class VideoSource {
 
     // Explicit stop when replacing the file
     func stop() {
+        unicornVideo?.stop()
+        unicornVideo = nil
         savePosition()
         saveTimer?.invalidate()
         saveTimer = nil
@@ -1032,12 +1074,29 @@ final class VideoSource {
     }
 
     func updateTexture() {
-        let t = output.itemTime(forHostTime: CACurrentMediaTime())
+        let pbCandidate: CVPixelBuffer?
+
+        if let unicornVideo {
+            pbCandidate = unicornVideo.frame(
+                at: player.currentTime().seconds
+            )
+        } else {
+            let t = output.itemTime(
+                forHostTime: CACurrentMediaTime()
+            )
+
+            pbCandidate = output.copyPixelBuffer(
+                forItemTime: t,
+                itemTimeForDisplay: nil
+            )
+        }
         // No hasNewPixelBuffer check: some files deliver frames without
         // reporting them via that flag
-        guard let pb = output.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: nil),
+        guard let pb = pbCandidate,
               let cache = textureCache else {
-            retryOtherFormatIfNeeded()
+            if unicornVideo == nil {
+                retryOtherFormatIfNeeded()
+            }
             return
         }
         noFrameSince = CACurrentMediaTime()
@@ -1267,6 +1326,15 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var presentDelayHistory: [Int] = []
     private(set) var presentDelayPeriods = 1
     private var deepQueueFrames = 0
+
+    private let smoothPacing =
+        !CommandLine.arguments.contains("--normal-pacing")
+
+    private var statDrawableWait = 0.0
+    private var statDrawableMax = 0.0
+    private var statVideoUpdate = 0.0
+    private var statVideoUpdateMax = 0.0
+    private var statPreDrawable = 0.0
     private var lastQueueDrain = 0.0
     private var lastPoseTime = 0.0
     private var lastPresentedTime = 0.0
@@ -1536,7 +1604,9 @@ final class Renderer: NSObject, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         let drawStart = CACurrentMediaTime()
-        if deepQueueFrames >= Int(panelHz), drawStart - lastQueueDrain > 10 {
+        if !smoothPacing,
+           deepQueueFrames >= Int(panelHz),
+           drawStart - lastQueueDrain > 10 {
             lastQueueDrain = drawStart
             deepQueueFrames = 0
             print("[display] present queue is \(presentDelayPeriods) frames deep — dropping one frame to drain it")
@@ -1584,14 +1654,22 @@ final class Renderer: NSObject, MTKViewDelegate {
         updateProximity()
 
         overlay?.tick()
+        let videoUpdateStart = CACurrentMediaTime()
         video?.updateTexture()
+        let videoUpdateTime =
+            CACurrentMediaTime() - videoUpdateStart
         passthrough?.update()
 
         // currentDrawable blocks while all drawables are in flight — the pose
         // is sampled only after it
+        let drawableStart = CACurrentMediaTime()
+
         guard let drawable = view.currentDrawable,
               let rpd = view.currentRenderPassDescriptor,
               let cmd = queue.makeCommandBuffer() else { return }
+        let drawableWait =
+            CACurrentMediaTime() - drawableStart
+
         let flat = video != nil && config.projection == .flat
         let flatFrame = flat ? mipmappedVideo(cmd) : nil
         if !flat {
@@ -1730,6 +1808,15 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
         cmd.commit()
 
+        statDrawableWait += drawableWait
+        statDrawableMax = max(statDrawableMax, drawableWait)
+        statVideoUpdate += videoUpdateTime
+        statVideoUpdateMax = max(
+            statVideoUpdateMax, videoUpdateTime
+        )
+
+        statPreDrawable += drawableStart - drawStart
+
         statFrames += 1
         let now = CACurrentMediaTime()
         statCpuTime += now - drawStart
@@ -1750,6 +1837,22 @@ final class Renderer: NSObject, MTKViewDelegate {
                 (statLatCount > 0 ? statLatMin : 0) * 1000, statLatMax * 1000,
                 statOutErrSum / lat * 1000, statLookaheadSum / n * 1000,
                 statMissed, Self.memoryFootprintMB()))
+            print(String(format:
+                "[pacing] mode=%@ pre=%.2fms video=%.2f/%.2fms drawable=%.2f/%.2fms",
+                smoothPacing ? "smooth" : "normal",
+                statPreDrawable / n * 1000,
+                statVideoUpdate / n * 1000,
+                statVideoUpdateMax * 1000,
+                statDrawableWait / n * 1000,
+                statDrawableMax * 1000
+            ))
+
+            statPreDrawable = 0
+            statVideoUpdate = 0
+            statVideoUpdateMax = 0
+            statDrawableWait = 0
+            statDrawableMax = 0
+
             statLookaheadSum = 0
             statMissed = 0
             statFrames = 0
@@ -2751,9 +2854,9 @@ setbuf(stdout, nil)
 setbuf(stderr, nil)
 
 // Launched from Finder/Dock: no terminal, so write the log to a file.
-// Watch it: tail -f ~/Library/Logs/PSVR2Player.log or the Console app
+// Watch it: tail -f ~/Library/Logs/UNICORN-VR.log or the Console app
 if isatty(STDOUT_FILENO) == 0 {
-    let logPath = ("~/Library/Logs/PSVR2Player.log" as NSString).expandingTildeInPath
+    let logPath = ("~/Library/Logs/UNICORN-VR.log" as NSString).expandingTildeInPath
     // One descriptor shared by both streams: two separate opens keep separate
     // offsets, and stdout would overwrite the C core's stderr lines
     let fd = open(logPath, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0o644)
@@ -2767,7 +2870,9 @@ if isatty(STDOUT_FILENO) == 0 {
 
 let args = CommandLine.arguments
 // With no argument, the file is chosen via the in-headset panel after launch
-let url: URL? = args.count > 1 ? URL(fileURLWithPath: args[1]) : nil
+let url: URL? = args.dropFirst()
+    .first(where: { !$0.hasPrefix("-") })
+    .map { URL(fileURLWithPath: $0) }
 
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)

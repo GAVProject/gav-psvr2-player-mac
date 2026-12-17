@@ -1,21 +1,4 @@
-# UNICORN VR Player 0.4 for macOS and PSVR2
-
-Development fork of [GAV PSVR2 Player](https://github.com/GAVProject/gav-psvr2-player-mac) by Andrey Gerasimov, based on commit `2dea230c5b300bc24e34d47ed50c731ff51f04da`. Original headset tracking, projection, stereo rendering and controls are retained.
-
-## What's new in 0.4
-
-- Native, in-process FFmpeg/libav software video decoding (no raw-video subprocess or temporary audio extraction); dav1d preferred for AV1.
-- Automatic selection for AV1 and H.264 with either dimension above 4096 pixels, when an AVFoundation-readable audio track can be composed. Other files use the original AVFoundation path. `--libav` requests software decoding for other codecs too, subject to that audio requirement.
-- A six-frame, timestamp-driven queue with asynchronous decode and seek handling, using AVPlayer's audio clock. Metal-compatible CoreVideo buffers at the original frame dimensions (NV12 for 8-bit, P010 for greater bit depths). No intentional spatial downscale or re-encoding in the native playback path.
-- Smooth pacing is enabled by default: it disables the upstream periodic deliberate queue-drain frame drop. Use `--normal-pacing` to restore the upstream policy. Deep presentation queues can increase latency; this is a trade-off, not a guarantee of zero dropped frames.
-- Additional timing diagnostics (`[libav]`, `[stat]` and `[pacing]`), separate bundle identifier `local.unicorn.vrplayer`, and separate log.
-- Finder/Dock launch and Open With support. The bundle is locally ad-hoc signed, not notarized or self-contained: it uses the installed Homebrew libraries.
-
-### Tested and known limitations
-
-Local development tests: Apple M2 Pro (19-core GPU, 16 GB unified memory), macOS 26.6.2, PSVR2 at 4000×2040 / 120 Hz, Homebrew FFmpeg 9.1_1 and libusb 1.0.30. A 4320×2160 60 fps H.264 sample and 60 fps AV1 videos were played with the native backend. A 60-second AV1 development benchmark (before the final smooth-pacing configuration, including seeks) reported 59.42 average video fps, minimum queue depth 5, no empty queue samples, 117.58 average headset fps and 139 renderer misses. Later smooth-mode playback was reported as substantially smooth, with occasional minor judder. These are local observations, not a reproducible CI benchmark or performance guarantee.
-
-This is experimental source code. Silent clips and audio formats AVFoundation cannot read do not currently activate the libav path. Only the first audio track is used in that path; duration and seeking are tied to the audio composition. MKV currently retains the upstream remux workflow. Advanced HDR/color metadata, unusual timestamps, audio/video length mismatch, corrupt files, multitrack selection and MV-HEVC on the forced software path have not been comprehensively tested. The decoder preserves nominal frame dimensions and packed stereo layout but does not establish pixel-identical rendering for every format. Other Apple Silicon models and macOS versions are not validated by these tests.
+# GAV PSVR2 Player for macOS
 
 ![Platform](https://img.shields.io/badge/platform-macOS%20Apple%20Silicon-blue)
 ![Swift](https://img.shields.io/badge/Swift%20%2B%20Metal-orange?logo=swift&logoColor=white)
@@ -28,7 +11,7 @@ Native 180°/360° video player for a PlayStation VR2 connected to a Mac
 macOS sees the headset as a regular 4000×2040@120 display, and head pose is
 read over USB via libusb.
 
-Upstream tested on: MacBook Air M4, macOS 15+, PSVR2 + PC adapter (DP cable + USB).
+Tested on: MacBook Air M4, macOS 15+, PSVR2 + PC adapter (DP cable + USB).
 
 The adapter is mandatory. Plugging the headset cable straight into a Mac
 Thunderbolt port doesn't even power it up (no standby LED, nothing appears
@@ -61,7 +44,8 @@ itself (the DisplayPort cable is another matter — restart the player).
   `_TB`/`_OU`/`_3DV`/`HOU`, `_MONO`, `FISHEYE190`, `MKX200`…), track metadata
   and the frame shape (VR frames are 2:1 or 1:1, anything else is a flat
   movie); a format you pick by hand is remembered per file
-- AVFoundation hardware decoding for supported files, plus the experimental native libav software path described above; playback speed 0.5–2× with pitch-corrected audio
+- Hardware video decoding (AVFoundation) — 8K HEVC is not a problem;
+  playback speed 0.5–2× with pitch-corrected audio
 - MP4 / MOV / M4V play directly. MKV (which macOS can't open) is remuxed on
   first open into `<name>.mp4` next to it — video copied as is, DTS/TrueHD
   and other unsupported audio converted to AAC, subtitles dropped — with a
@@ -114,22 +98,22 @@ The remote/status window on the monitor:
 
 <img src="docs/remote.png" width="550" alt="Remote window">
 
-## Building and installing
-
-Requires an Apple Silicon Mac, a compatible macOS SDK (Xcode Command Line Tools), Homebrew, FFmpeg with libavformat/libavcodec/libavutil/libswscale, libusb, a PSVR2 and its powered PC adapter. Homebrew FFmpeg with libdav1d is recommended. The exact local test versions are listed above; older SDKs or FFmpeg versions are not verified.
+## Building
 
 ```sh
-xcode-select --install # only if command line tools are not already installed
 brew install ffmpeg libusb
-git clone https://github.com/IAMRICHUNICORN/gav-psvr2-player-mac.git
-cd gav-psvr2-player-mac/player
-make -j4
-mkdir -p "$HOME/Applications"
-ditto PSVR2Player.app "$HOME/Applications/UNICORN VR Player.app"
-open "$HOME/Applications/UNICORN VR Player.app"
+cd player && make      # builds PSVR2Player.app
 ```
 
-Run the first command separately if needed and complete Apple's installer before building. If updating a previous build, quit the player and run `make clean` before `make -j4`. Homebrew libraries must remain installed at runtime. A Finder launch does not require Terminal after installation. Connect the headset, set it to an extended (not mirrored) 4000×2040 display at 120 Hz, and grant requested file permissions and optional Accessibility permission for automatic window relocation. Do not disable macOS security protections.
+### Experimental native libav backend
+
+This proposal adds an in-process software decoder for AV1 (preferring libdav1d) and H.264 with either dimension above 4096 pixels. It selects this path only when an AVFoundation-readable audio track can be composed. Other files retain AVFoundation decoding. The decoder uses a six-frame timestamped queue, CoreVideo NV12/P010 buffers, and AVPlayer's audio clock. Original stereo/projection shaders are unchanged. FFmpeg development libraries installed by Homebrew are now required at build time and runtime.
+
+`player/play "video_180_SBS.mp4" --libav` requests software decoding for other codecs, subject to the same audio requirement. `--smooth` disables the periodic intentional presentation-queue drain; it is opt-in in this proposal to preserve the existing default behavior. This can trade fewer intentional drops for increased latency. Logs include separate video FPS, renderer FPS, and pacing timing.
+
+Local test: M2 Pro (19-core GPU, 16 GB), macOS 26.6.2, PSVR2 120 Hz, FFmpeg 9.1_1, libusb 1.0.30. 4320×2160 60 fps H.264 and AV1 playback succeeded. A 60-second AV1 development benchmark before the final smooth-pacing configuration (including seeks) reported 59.42 average video fps, minimum queue depth 5, no empty queue samples, 117.58 display fps and 139 renderer misses. Later smooth-mode playback was reported as substantially smooth with minor occasional judder. These observations are not CI results.
+
+Limitations: silent files/unreadable audio fall back to AVFoundation; first audio track only; audio-length-based timing; MKV retains existing remux; HDR/color metadata, variable or unusual timestamps, MV-HEVC and corrupt inputs need further review. No binaries provided; the existing source license is unchanged, and FFmpeg/dav1d dependencies have their own licensing obligations (the tested Homebrew build enabled GPL components). See [FFmpeg legal information](https://ffmpeg.org/legal.html).
 
 ## Running
 
@@ -149,19 +133,11 @@ To open a specific file right away, pass it as an argument:
 player/play "video_180_SBS.mp4"
 ```
 
-The log is written to `~/Library/Logs/UNICORN-VR.log`; `play` streams it to
+The log is written to `~/Library/Logs/PSVR2Player.log`; `play` streams it to
 your terminal, and after a Finder/Dock launch you can watch it with `tail -f`
 or Console.app.
 
-In macOS Settings, set the "PS VR2" display to 120 Hz. Optional diagnostics:
-
-```sh
-player/play "video_180_SBS.mp4" --libav
-player/play "video_180_SBS.mp4" --normal-pacing
-tail -f "$HOME/Library/Logs/UNICORN-VR.log"
-```
-
-Look for `[video] UNICORN native libav backend`, `[libav] opened ...`, and `[libav] videoFPS=... queue=...`. `[stat] fps=...` is display rendering FPS, not source video FPS. A full decode queue and zero video FPS while the headset is off can be normal (auto-pause).
+In macOS Settings, set the "PS VR2" display to 120 Hz.
 
 Keys: `Space` pause · `R`/Fn button on the headset — recenter (long-press Fn
 centers the video on your gaze, handy when lying down; double-press — camera
@@ -178,7 +154,6 @@ Debug: `P` pose prediction · `[`/`]` look-ahead bias · `T` measured/fixed look
 
 ## Layout
 
-- `player/unicorn_decode.c`, `unicorn_decode.h`, `unicorn_video.swift`, `unicorn_bridge.h` — native decoder, CoreVideo conversion, frame queue and Swift/C bridge.
 - `player/` — the player itself: `main.swift` (AppKit + Metal +
   AVFoundation + the shader), `overlay.swift` (in-headset panel and file
   picker), `meta.swift` (thumbnail/metadata cache), `remux.swift` (MKV →
@@ -197,7 +172,7 @@ Debug: `P` pose prediction · `[`/`]` look-ahead bias · `T` measured/fixed look
 
 ## License and acknowledgements
 
-Original project and fork source: MIT — see [LICENSE](LICENSE). FFmpeg and dav1d are separate dependencies with their own licenses. FFmpeg licensing depends on its build options; the tested Homebrew build enabled GPL components. No linked application binaries or FFmpeg libraries are distributed in this source-only fork. Review the applicable licenses and redistribution obligations before distributing a linked app or bundled libraries. See [FFmpeg legal information](https://ffmpeg.org/legal.html).
+MIT — see [LICENSE](LICENSE).
 
 The PSVR2 protocol was reverse-engineered by the Monado driver authors
 (Jan Schmidt, Joel Valenciano, Beyley Cardellio and others); distortion
@@ -208,7 +183,7 @@ Full third-party license texts: [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ## ☕ Support
 
-The following donation links belong to the original GAV author; they are retained to support upstream development:
+If this player made your day, you can support development:
 
 - [DonationAlerts](https://www.donationalerts.com/r/andreygav90) — card / SBP
 - Crypto:
